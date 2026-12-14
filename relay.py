@@ -25,31 +25,16 @@ def send_to_discord(title: str, color: int, fields: list, footer: str = "Hell Sc
     }
     requests.post(DISCORD_WEBHOOK_URL, json=payload)
 
-@app.route("/", methods=["GET"])
-def health():
-    return "ok", 200
-
-@app.route("/sellhub", methods=["GET", "POST"])
-def sellhub():
-    # Handle SellAuth GET test / health check
-    if request.method == "GET":
-        return jsonify({"ok": True, "message": "SellAuth relay is live"}), 200
-
-    raw = request.get_data()
-    sig = request.headers.get("X-SellAuth-Signature") or request.headers.get("X-Signature", "")
-    if not verify_signature(raw, sig):
-        return jsonify({"error": "invalid signature"}), 401
-
-    data = request.json or {}
+def process_event(data: dict):
     event = data.get("event") or data.get("type") or "event"
 
-    # Only forward invoice started / completed events
     if event not in (
         "invoice.created", "invoice.pending",
         "invoice.completed", "invoice.paid",
-        "order.created", "order.completed"
+        "order.created", "order.completed",
+        "test", "webhook.test"
     ):
-        return jsonify({"ok": True, "ignored": event}), 200
+        return
 
     root = data.get("data") or data.get("invoice") or data.get("order") or data
 
@@ -85,7 +70,19 @@ def sellhub():
 
     send_to_discord(title, color, fields)
 
-    # Return 200 OK to SellAuth (not Discord's response)
+@app.route("/", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+@app.route("/sellhub", methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "HEAD"])
+def sellhub():
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return jsonify({"ok": True, "message": "SellAuth relay is live"}), 200
+
+    raw = request.get_data()
+    sig = request.headers.get("X-SellAuth-Signature") or request.headers.get("X-Signature", "")
+    if not verify_signature(raw, sig):
+        return jsonify({"error": "invalid signature"}), 401
+
+    data = request.json or {}
+    process_event(data)
     return jsonify({"ok": True}), 200
 
 if __name__ == "__main__":
